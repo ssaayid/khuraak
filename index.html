@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<!--
+  index.html — the STRUCTURE of the app (what boxes exist).
+  style.css decides how they look; app.js fills them with data and reacts to taps.
+  The app has two big parts: #onboard (first-time setup) and #main (the app with 3 tabs).
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Khuraak Calorie Tracker</title>
+<meta name="claude:search" content="A mobile-style calorie and macro tracker built around Pakistani food: tandoori roti, biryani, karahi, nihari, chai and street snacks. A step-by-step setup asks your age, height, weight, activity and goal, then works out a daily target. You log meals on big colourful cards, watch a steel thali ring and three katori bowls fill with animation, keep a daily streak, and see weekly progress. Deep green and saffron, with chunky tappable buttons, similar to MyFitnessPal with a playful app feel.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app">
+
+  <!-- ============ 1. FIRST-TIME SETUP ============ -->
+  <section id="onboard" class="onboard" hidden>
+    <div class="obtop">
+      <button id="obBack" class="iconbtn" aria-label="Back"><svg class="ic" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <div class="obprog"><i id="obBar"></i></div>
+    </div>
+    <div id="obBody" class="obbody"></div>
+    <button id="obNext" class="btn">Continue</button>
+  </section>
+
+  <!-- ============ 2. THE APP ============ -->
+  <div id="main" class="main" hidden>
+
+    <!-- Tab: Today -->
+    <section data-tab="today" class="tabpage">
+      <header class="hero">
+        <div class="hello">
+          <div><p id="greet" class="greet">Good evening</p><h1 id="hiName">Salaam</h1></div>
+          <div id="streak" class="streak"></div>
+        </div>
+        <div id="strip" class="strip" aria-label="Choose a day"></div>
+      </header>
+
+      <div class="platecard">
+        <div class="pchead"><h2 id="dayTitle">Today</h2><span id="dayHint"></span></div>
+        <div class="platebox">
+          <svg id="plate" viewBox="0 0 300 300" role="img" aria-label="Calories eaten">
+            <defs>
+              <radialGradient id="steel" cx="38%" cy="30%" r="80%">
+                <stop offset="0" style="stop-color:var(--steel-hi)"/><stop offset="1" style="stop-color:var(--steel)"/>
+              </radialGradient>
+            </defs>
+            <circle cx="153" cy="157" r="146" style="fill:#000;opacity:.1"/>
+            <circle cx="150" cy="150" r="146" fill="url(#steel)"/>
+            <g id="dots"></g>
+            <circle cx="150" cy="150" r="118" style="fill:none;stroke:var(--track);stroke-width:20"/>
+            <circle id="arc" cx="150" cy="150" r="118" stroke-dasharray="741.4" stroke-dashoffset="741.4" transform="rotate(-90 150 150)"/>
+            <circle cx="150" cy="150" r="104" style="fill:var(--bg)"/>
+            <text id="kLeft" x="150" y="150" text-anchor="middle" class="t1">0</text>
+            <text id="kLabel" x="150" y="178" text-anchor="middle" class="t2">kcal left</text>
+            <text id="kSub" x="150" y="204" text-anchor="middle" class="t3"></text>
+          </svg>
+        </div>
+        <div id="katoris" class="katoris"></div>
+      </div>
+
+      <div id="meals" class="meals"></div>
+      <div class="cleararea"><button id="clearDay" class="link">Clear this day</button></div>
+    </section>
+
+    <!-- Tab: Progress -->
+    <section data-tab="progress" class="tabpage" hidden>
+      <header class="pagehead"><h1>Your week</h1><p>The last 7 days, at a glance</p></header>
+      <div id="progress" class="pad"></div>
+    </section>
+
+    <!-- Tab: Profile -->
+    <section data-tab="profile" class="tabpage" hidden>
+      <header class="pagehead"><h1>Profile</h1><p>Your details and how your target is worked out</p></header>
+      <div class="pad">
+        <div id="profTop"></div>
+        <div class="card slider">
+          <label for="ppk">Protein goal: <b id="ppkV">1.8</b> g per kg of body weight</label>
+          <input id="ppk" type="range" min="1.2" max="2.4" step="0.1">
+          <small>If you lift weights, 1.6–2.2 g per kg is the usual range.</small>
+        </div>
+        <div id="profHow"></div>
+        <div class="stack">
+          <button id="redo" class="btn">Edit my details</button>
+          <button id="reset" class="btn ghost danger">Reset all data</button>
+        </div>
+        <p class="fine">Food values are home-style estimates; dhaba and home portions vary. Your diary is saved in this browser only.</p>
+      </div>
+    </section>
+
+    <nav class="tabbar" aria-label="Sections">
+      <button class="tab on" data-go="today"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/></svg>Today</button>
+      <button class="tab" data-go="progress"><svg class="ic" viewBox="0 0 24 24"><path d="M5 20V11M12 20V5M19 20v-6"/></svg>Progress</button>
+      <button class="tab" data-go="profile"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>Profile</button>
+    </nav>
+  </div>
+</div>
+
+<!-- ============ Add-food sheet ============ -->
+<div id="sheet" class="sheet" hidden>
+  <div class="sheetbg" data-close></div>
+  <div class="sheetcard" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+    <div class="grab"></div>
+    <div class="sheethead">
+      <h2 id="sheetTitle">Add to Nashta</h2>
+      <button class="iconbtn" data-close aria-label="Close"><svg class="ic" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </div>
+    <div class="searchbox">
+      <svg class="ic" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+      <input id="search" type="search" placeholder="Search roti, karahi, chai, anda…" aria-label="Search foods">
+    </div>
+    <div id="recentWrap" hidden><p class="lbl">Quick add, tap once</p><div id="recent" class="chips"></div></div>
+    <div id="chips" class="chips"></div>
+    <div id="results" class="results"></div>
+
+    <div id="pick" class="pick" hidden>
+      <div class="pickname"><strong id="pickName"></strong><span id="pickServing"></span></div>
+      <div id="portions" class="portions"></div>
+      <div class="stepper">
+        <button type="button" data-step="qty:-0.5" aria-label="Less">−</button>
+        <input id="qty" type="number" min="0.25" step="0.25" value="1" aria-label="Servings">
+        <button type="button" data-step="qty:0.5" aria-label="More">+</button>
+      </div>
+      <p id="pickMacros" class="pickmacros"></p>
+      <button id="addBtn" class="btn sf">Add</button>
+    </div>
+
+    <details class="custom">
+      <summary>Can't find it? Add your own food</summary>
+      <form id="customForm" class="grid2">
+        <label class="wide">Name<input id="c-name" required maxlength="60" placeholder="e.g. Ammi's chicken pulao"></label>
+        <label class="wide">One serving is<input id="c-serving" required maxlength="40" placeholder="e.g. 1 plate"></label>
+        <label>Calories<input id="c-kcal" type="number" min="0" step="1" required></label>
+        <label>Protein (g)<input id="c-p" type="number" min="0" step="0.1" value="0"></label>
+        <label>Carbs (g)<input id="c-c" type="number" min="0" step="0.1" value="0"></label>
+        <label>Fat (g)<input id="c-f" type="number" min="0" step="0.1" value="0"></label>
+        <button class="btn wide">Save food</button>
+      </form>
+    </details>
+  </div>
+</div>
+
+<!-- ============ Edit-entry sheet ============ -->
+<div id="editSheet" class="sheet" hidden>
+  <div class="sheetbg" data-close></div>
+  <div class="sheetcard" role="dialog" aria-modal="true" aria-labelledby="eName">
+    <div class="grab"></div>
+    <div class="sheethead">
+      <h2 id="eName">Food</h2>
+      <button class="iconbtn" data-close aria-label="Close"><svg class="ic" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </div>
+    <p id="eServing" class="muted"></p>
+    <div id="ePortions" class="portions"></div>
+    <div class="stepper">
+      <button type="button" data-step="eQty:-0.5" aria-label="Less">−</button>
+      <input id="eQty" type="number" min="0.25" step="0.25" value="1" aria-label="Servings">
+      <button type="button" data-step="eQty:0.5" aria-label="More">+</button>
+    </div>
+    <p id="eKcal" class="pickmacros"></p>
+    <div class="row2">
+      <button id="eDel" class="btn ghost danger">Remove</button>
+      <button id="eSave" class="btn">Save</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast" hidden></div>
+<div id="fx" aria-hidden="true"></div>
+
+<!-- Scripts last, so every box above already exists when the code runs. -->
+<script src="foods.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

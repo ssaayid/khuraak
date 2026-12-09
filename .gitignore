@@ -1,0 +1,11 @@
+# .gitignore — files Git should NOT track or upload.
+
+# Claude's local settings for this folder (only useful on this computer)
+.claude/
+
+# macOS creates these in every folder you open in Finder
+.DS_Store
+
+# Secrets: never commit keys or passwords. When we add Supabase, its keys go in a file like this.
+.env
+.env.*
