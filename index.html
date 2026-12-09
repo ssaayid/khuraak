@@ -2,7 +2,8 @@
 <!--
   index.html — the STRUCTURE of the app (what boxes exist).
   style.css decides how they look; app.js fills them with data and reacts to taps.
-  The app has two big parts: #onboard (first-time setup) and #main (the app with 3 tabs).
+  The app has three big parts: #auth (sign up / log in), #onboard (first-time setup)
+  and #main (the app with 3 tabs).
 -->
 <html lang="en">
 <head>
@@ -17,6 +18,29 @@
 </head>
 <body>
 <div class="app">
+
+  <!-- ============ 0. SIGN UP / LOG IN ============ -->
+  <section id="auth" class="onboard" hidden>
+    <div class="obbody authbody">
+      <div id="authArt" class="welcome"></div>
+      <div id="authTabs" class="seg" role="tablist">
+        <button type="button" data-mode="signup" role="tab">Create account</button>
+        <button type="button" data-mode="login" role="tab">Log in</button>
+      </div>
+      <h2 id="authTitle" class="q"></h2>
+      <p id="authSub" class="qs"></p>
+      <form id="authForm" class="authform" novalidate>
+        <label id="aEmailRow">Email<input id="aEmail" type="email" autocomplete="email" inputmode="email" placeholder="you@example.com"></label>
+        <label id="aPassRow">Password<input id="aPass" type="password" autocomplete="new-password" placeholder="At least 6 characters"></label>
+        <p id="authMsg" class="authmsg" role="status"></p>
+        <button id="authBtn" class="btn">Create account</button>
+      </form>
+      <div class="authlinks">
+        <button type="button" id="aForgot" class="link">Forgot password?</button>
+        <button type="button" id="aGuest" class="link">Try it without an account</button>
+      </div>
+    </div>
+  </section>
 
   <!-- ============ 1. FIRST-TIME SETUP ============ -->
   <section id="onboard" class="onboard" hidden>
@@ -35,7 +59,7 @@
     <section data-tab="today" class="tabpage">
       <header class="hero">
         <div class="hello">
-          <div><p id="greet" class="greet">Good evening</p><h1 id="hiName">Salaam</h1></div>
+          <div><p class="greet"><span id="greet">Good evening</span> <span id="sync" class="sync" hidden></span></p><h1 id="hiName">Salaam</h1></div>
           <div id="streak" class="streak"></div>
         </div>
         <div id="strip" class="strip" aria-label="Choose a day"></div>
@@ -79,6 +103,7 @@
       <header class="pagehead"><h1>Profile</h1><p>Your details and how your target is worked out</p></header>
       <div class="pad">
         <div id="profTop"></div>
+        <div id="account" class="card account"></div>
         <div class="card slider">
           <label for="ppk">Protein goal: <b id="ppkV">1.8</b> g per kg of body weight</label>
           <input id="ppk" type="range" min="1.2" max="2.4" step="0.1">
@@ -89,7 +114,7 @@
           <button id="redo" class="btn">Edit my details</button>
           <button id="reset" class="btn ghost danger">Reset all data</button>
         </div>
-        <p class="fine">Food values are home-style estimates; dhaba and home portions vary. Your diary is saved in this browser only.</p>
+        <p class="fine">Food values are home-style estimates; dhaba and home portions vary.</p>
       </div>
     </section>
 
@@ -174,6 +199,9 @@
 
 <!-- Scripts last, so every box above already exists when the code runs. -->
 <script src="foods.js"></script>
+<script src="config.js"></script>
+<!-- Supabase's library (accounts + database), pinned to an exact version -->
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

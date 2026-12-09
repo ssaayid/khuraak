@@ -77,6 +77,23 @@ That's called *event delegation*. Search for `closest("button")` to see how it w
 - **Accessibility**: under `prefers-reduced-motion` every animation is switched off, for people
   who get dizzy from motion.
 
+## 3c. Version 3: accounts and cloud saving (Supabase)
+
+- **`config.js`** holds the project address and the *publishable* key. Both are public on
+  purpose. The secret key and database password never go in the code.
+- **`supabase/schema.sql`** creates one table, `user_data`: one row per person, holding their
+  whole `state` as JSON. Its **Row Level Security** rules make the database itself refuse to
+  show anyone else's row, which is what makes a public key safe.
+- **In `app.js`, section 12:** `signUp`, `signInWithPassword`, `resetPasswordForEmail` and
+  `updateUser` are Supabase calls; the code just picks which screen to show.
+- **`save()`** still writes to the browser (fast, works offline), then `scheduleSync()` waits
+  800 ms after your last tap and uploads once with `upsert` ("insert, or update if it exists").
+  Batching like this ("debouncing") saves hundreds of pointless uploads.
+- **`enterAccount()`** downloads your row when you log in. If you used the app as a guest
+  first, your diary moves into your new account.
+- `async` / `await`: talking to a server takes time, so those functions *wait* for the answer
+  without freezing the page.
+
 ## 4. Where the data is saved
 
 `save()` writes `state` into the browser's **localStorage** as text (JSON).

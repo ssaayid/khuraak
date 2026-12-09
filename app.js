@@ -93,25 +93,69 @@ const MEALS = [
 ];
 
 // ---------- 3. State: load and save ----------
+//
+// Where the data lives:
+//   • Signed in: in Supabase (the cloud), with a copy in this browser so it opens instantly.
+//   • "Try without an account" (guest): only in this browser, under GUEST_KEY.
 
-const STORE_KEY = "khuraak.v1";
+const GUEST_KEY = "khuraak.v1";          // the original key, so old diaries still load
+const GUEST_FLAG = "khuraak.guest";
 const DEFAULTS = { name: "", sex: "m", age: 20, height: 170, weight: 70, activity: 1.55, goal: -250, ppk: 1.8 };
 
-function load() {
-  try {
-    const s = JSON.parse(localStorage.getItem(STORE_KEY));
-    if (s && s.settings) return { onboarded: false, log: {}, custom: [], ...s, settings: { ...DEFAULTS, ...s.settings } };
-  } catch (e) { /* storage blocked or broken: start fresh */ }
-  return { onboarded: false, settings: { ...DEFAULTS }, log: {}, custom: [] };
-}
-function save() {
-  try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (e) { /* private mode */ }
+const fresh = () => ({ onboarded: false, settings: { ...DEFAULTS }, log: {}, custom: [] });
+// Fill in anything missing, so data saved by an older version still works
+const normalize = (s) => (s && s.settings ? { ...fresh(), ...s, settings: { ...DEFAULTS, ...s.settings } } : fresh());
+const readLocal = (key) => { try { return JSON.parse(localStorage.getItem(key)); } catch (e) { return null; } };
+const writeLocal = (key, v) => { try { localStorage.setItem(key, JSON.stringify(v)); } catch (e) { /* private mode */ } };
+
+// The connection to Supabase. If its library didn't load (no internet), sb is null
+// and the app quietly works in this-browser-only mode.
+const CFG = window.KHURAAK_CONFIG || {};
+const sb = window.supabase?.createClient && CFG.supabaseUrl ? window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseKey) : null;
+let user = null;                          // the signed-in Supabase user, or null for guests
+const cacheKey = () => (user ? "khuraak.u." + user.id : GUEST_KEY);
+
+const state = normalize(readLocal(GUEST_KEY));
+// Swap in a whole new state object (we keep the same object and replace its contents,
+// because the rest of the code holds on to `state`)
+function replaceState(next) {
+  for (const k of Object.keys(state)) delete state[k];
+  Object.assign(state, normalize(next));
 }
 
-const state = load();
+function save() {
+  writeLocal(cacheKey(), state);
+  if (user) scheduleSync();
+}
+
+// ----- Cloud sync: wait until you stop tapping for a moment, then upload once -----
+let syncTimer = null, syncPending = false;
+function scheduleSync() {
+  syncPending = true;
+  setSync("Saving…");
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(pushNow, 800);
+}
+async function pushNow() {
+  if (!user || !sb) return;
+  clearTimeout(syncTimer);
+  syncPending = false;
+  const { error } = await sb.from("user_data")
+    .upsert({ user_id: user.id, data: state, updated_at: new Date().toISOString() });
+  if (error) { syncPending = true; setSync("Not saved, will retry", true); syncTimer = setTimeout(pushNow, 10000); }
+  else setSync("Saved");
+}
+function setSync(text, isError) {
+  const el = $("sync");
+  el.hidden = !user;
+  el.textContent = text;
+  el.classList.toggle("err", !!isError);
+}
+// If you close or switch away from the app with unsaved changes, upload straight away
+document.addEventListener("visibilitychange", () => { if (document.hidden && syncPending) pushNow(); });
 let day = today();          // the day on screen
 let tab = "today";
-let fresh = null;           // { meal, i } of the entry just added, so it can animate in
+let justAdded = null;       // { meal, i } of the entry just added, so it can animate in
 
 // An entry keeps a COPY of the food's numbers, so old days stay right even if a food changes later.
 const snapshot = (f) => ({ foodId: f.id, name: f.name, serving: f.serving, cat: f.cat, kcal: f.kcal, p: f.p, c: f.c, f: f.f });
@@ -204,18 +248,7 @@ function renderOb() {
   const st = OB[ob], body = $("obBody");
   let html = "", ok = true, btn = "Continue";
   if (st.id === "welcome") {
-    html = `<div class="welcome">
-      <svg viewBox="0 0 240 240" aria-hidden="true">
-        <defs><radialGradient id="steelW" cx="38%" cy="30%" r="80%"><stop offset="0" style="stop-color:var(--steel-hi)"/><stop offset="1" style="stop-color:var(--steel)"/></radialGradient></defs>
-        <circle cx="122" cy="125" r="112" style="fill:#000;opacity:.08"/>
-        <circle cx="120" cy="120" r="112" fill="url(#steelW)"/>
-        <circle cx="120" cy="120" r="88" style="fill:none;stroke:var(--track);stroke-width:18"/>
-        <circle class="spin" cx="120" cy="120" r="88" transform="rotate(-90 120 120)" stroke-dasharray="553" style="fill:none;stroke:var(--saffron);stroke-width:18;stroke-linecap:round"/>
-        <circle cx="120" cy="120" r="75" style="fill:var(--bg)"/>
-        <circle cx="96" cy="112" r="16" style="fill:var(--protein)"/><circle cx="140" cy="106" r="13" style="fill:var(--carbs)"/><circle cx="124" cy="142" r="11" style="fill:var(--fat)"/>
-      </svg>
-      <h1>Khuraak</h1>
-      <p>Track the food you actually eat: roti, karahi, chai and all.</p></div>`;
+    html = `<div class="welcome">${welcomeArt("W1")}</div>`;
     btn = "Get started";
   } else if (st.id === "name") {
     html = `<h2 class="q">${st.q}</h2><input id="obName" class="bigin" maxlength="24" placeholder="Your name" autocomplete="given-name" value="${esc(draft.name)}">`;
@@ -249,6 +282,22 @@ function renderOb() {
   if (st.num) setRangeFill($("obRange"));
   if (st.id === "result") countUp($("obKcal"), round(targets(draft).kcal));
   if (st.id === "name") setTimeout(() => $("obName")?.focus(), 350);
+}
+
+// The spinning thali logo + name, used on the setup and sign-in screens.
+// `id` keeps each copy's gradient name unique on the page.
+function welcomeArt(id) {
+  return `<svg viewBox="0 0 240 240" aria-hidden="true">
+      <defs><radialGradient id="steel${id}" cx="38%" cy="30%" r="80%"><stop offset="0" style="stop-color:var(--steel-hi)"/><stop offset="1" style="stop-color:var(--steel)"/></radialGradient></defs>
+      <circle cx="122" cy="125" r="112" style="fill:#000;opacity:.08"/>
+      <circle cx="120" cy="120" r="112" fill="url(#steel${id})"/>
+      <circle cx="120" cy="120" r="88" style="fill:none;stroke:var(--track);stroke-width:18"/>
+      <circle class="spin" cx="120" cy="120" r="88" transform="rotate(-90 120 120)" stroke-dasharray="553" style="fill:none;stroke:var(--saffron);stroke-width:18;stroke-linecap:round"/>
+      <circle cx="120" cy="120" r="75" style="fill:var(--bg)"/>
+      <circle cx="96" cy="112" r="16" style="fill:var(--protein)"/><circle cx="140" cy="106" r="13" style="fill:var(--carbs)"/><circle cx="124" cy="142" r="11" style="fill:var(--fat)"/>
+    </svg>
+    <h1>Khuraak</h1>
+    <p>Track the food you actually eat: roti, karahi, chai and all.</p>`;
 }
 
 function setRangeFill(r) { r.style.setProperty("--p", `${((r.value - r.min) / (r.max - r.min)) * 100}%`); }
@@ -356,12 +405,12 @@ function renderMeals(list, g) {
     const kc = totals(items.map(({ e }) => e)).kcal, aim = g.kcal * meal.share;
     const rows = items.map(({ e, i }) => {
       const cat = catOf(e.cat || foodById(e.foodId)?.cat);
-      return `<li><button type="button" class="erow ${fresh && fresh.i === i ? "fresh" : ""}" data-i="${i}" aria-label="Edit ${esc(e.name)}">
+      return `<li><button type="button" class="erow ${justAdded && justAdded.i === i ? "fresh" : ""}" data-i="${i}" aria-label="Edit ${esc(e.name)}">
         <span class="cdot" style="--cc:${cat.c}">${icon(cat.i)}</span>
         <span class="en"><b>${esc(e.name)}</b><small>${one(e.qty)} × ${esc(e.serving)}</small></span>
         <span class="ek">${fmt(e.kcal * e.qty)}<small>kcal</small></span></button></li>`;
     }).join("");
-    return `<article class="mealcard ${fresh && fresh.meal === meal.id ? "bump" : ""}" style="--mc:${meal.color}">
+    return `<article class="mealcard ${justAdded && justAdded.meal === meal.id ? "bump" : ""}" style="--mc:${meal.color}">
       <header>
         <div class="mi">${icon(meal.icon)}</div>
         <div class="mt"><h3>${meal.label}</h3><p>${fmt(kc)} of about ${fmt(aim)} kcal</p>
@@ -371,7 +420,7 @@ function renderMeals(list, g) {
       ${items.length ? `<ul>${rows}</ul>` : `<button type="button" class="mempty" data-add="${meal.id}">Tap + to add ${meal.hint}</button>`}
     </article>`;
   }).join("");
-  fresh = null;
+  justAdded = null;
 }
 
 // ---------- 7. Progress tab ----------
@@ -421,6 +470,11 @@ function renderProfile() {
       <div class="macros">${macroPills(g)}</div></div>`;
   $("profHow").innerHTML = `<div class="card"><h2>How we worked it out</h2>${howHtml(s, g)}</div>`;
   $("ppk").value = s.ppk; $("ppkV").textContent = s.ppk; setRangeFill($("ppk"));
+  $("account").innerHTML = user
+    ? `<h2>Your account</h2><p>Signed in as <b>${esc(user.email)}</b>. Your diary is saved online and follows you to any phone or laptop.</p>
+       <button type="button" id="logout" class="btn ghost">Log out</button>`
+    : `<h2>Back up your diary</h2><p>Right now your diary is only saved on this device. Create a free account to keep it safe and use it on any phone or laptop.</p>
+       <button type="button" id="toSignup" class="btn sf">Create account</button>`;
 }
 
 // ---------- 9. Sheets: add food, edit entry ----------
@@ -511,7 +565,7 @@ function addEntry(food, qty, meal) {
   const g = targets(state.settings), before = totals(entriesOf(day));
   state.log[day] = [...entriesOf(day), { ...snapshot(food), qty, meal, at: Date.now() }];
   save();
-  fresh = { meal, i: state.log[day].length - 1 };
+  justAdded = { meal, i: state.log[day].length - 1 };
   closeSheet("sheet");
   renderToday();
   try { navigator.vibrate?.(15); } catch (e) { /* not supported */ }
@@ -707,24 +761,174 @@ $("ppk").oninput = () => {
 };
 $("redo").onclick = () => startOnboarding(1);
 let resetArmed = false;
-$("reset").onclick = () => {
+$("reset").onclick = async () => {
   if (!resetArmed) {
     resetArmed = true;
     $("reset").textContent = "Tap again to erase everything";
     setTimeout(() => { resetArmed = false; $("reset").textContent = "Reset all data"; }, 3500);
     return;
   }
-  try { localStorage.removeItem(STORE_KEY); } catch (e) { /* ignore */ }
+  try { localStorage.removeItem(cacheKey()); } catch (e) { /* ignore */ }
+  if (user) await sb.from("user_data").delete().eq("user_id", user.id);   // erase the online copy too
   location.reload();
 };
 
-// ---------- Start ----------
-initStatic();
-if (state.onboarded) {
+// Account card buttons (the card is redrawn, so listen on the card itself)
+$("account").onclick = async (ev) => {
+  if (ev.target.closest("#toSignup")) { $("main").hidden = true; showAuth("signup"); }
+  if (ev.target.closest("#logout")) {
+    if (syncPending) await pushNow();
+    await sb.auth.signOut();
+    try { localStorage.removeItem(cacheKey()); } catch (e) { /* ignore */ }   // don't leave your diary on a shared phone
+    location.reload();
+  }
+};
+
+// ---------- 12. Accounts: sign up, log in, forgot password ----------
+//
+// Supabase Auth does the hard parts (storing passwords safely, sending emails).
+// We just call it and show the right screen:
+//   signup → "check your email" → (you click the link) → signed in
+//   login  → signed in
+//   reset  → email with a link → "newpass" screen → signed in
+
+const AUTH_TEXT = {
+  signup: { title: "Create your account", sub: "Your diary will be saved online, safe if you lose your phone.", btn: "Create account" },
+  login: { title: "Welcome back", sub: "Log in to see your diary.", btn: "Log in" },
+  reset: { title: "Reset your password", sub: "We'll email you a link to set a new one.", btn: "Send reset link" },
+  newpass: { title: "Choose a new password", sub: "At least 6 characters.", btn: "Save new password" },
+  check: { title: "Check your email", sub: "", btn: "I've confirmed, log me in" },
+};
+let authMode = "signup";
+
+function showAuth(mode) {
+  authMode = mode;
+  const t = AUTH_TEXT[mode];
+  $("auth").hidden = false;
+  $("onboard").hidden = true;
+  if (!$("authArt").innerHTML) $("authArt").innerHTML = welcomeArt("A1");
+  for (const b of $("authTabs").querySelectorAll("button")) b.classList.toggle("on", b.dataset.mode === mode);
+  $("authTabs").hidden = !(mode === "signup" || mode === "login");
+  $("authTitle").textContent = t.title;
+  $("authSub").textContent = mode === "check" ? `We sent a link to ${$("aEmail").value.trim()}. Open it to confirm your account. It may take a minute, and check your spam folder.` : t.sub;
+  $("aEmailRow").hidden = mode === "newpass" || mode === "check";
+  $("aPassRow").hidden = mode === "reset" || mode === "check";
+  $("aPass").autocomplete = mode === "login" ? "current-password" : "new-password";
+  $("aForgot").hidden = mode !== "login";
+  $("aGuest").hidden = mode === "newpass";
+  $("aGuest").textContent = mode === "signup" || mode === "login" ? "Try it without an account" : "Back";
+  $("authBtn").textContent = t.btn;
+  $("authBtn").hidden = mode === "check";
+  authMsg("");
+}
+function authMsg(text, ok) { $("authMsg").textContent = text; $("authMsg").classList.toggle("ok", !!ok); }
+
+// Turn Supabase's error messages into plain advice
+function friendly(err) {
+  const m = (err && err.message) || "";
+  if (/invalid login/i.test(m)) return "That email and password don't match. Try again, or reset your password.";
+  if (/not confirmed/i.test(m)) return "Please confirm your email first: open the link we sent you.";
+  if (/already registered/i.test(m)) return "This email already has an account. Log in instead.";
+  if (/rate limit|too many/i.test(m)) return "Too many tries. Wait a few minutes and try again.";
+  if (/password/i.test(m)) return "Password must be at least 6 characters.";
+  if (/fetch|network/i.test(m)) return "Can't reach the server. Check your internet connection.";
+  return m || "Something went wrong. Please try again.";
+}
+
+$("authTabs").onclick = (ev) => { const b = ev.target.closest("[data-mode]"); if (b) showAuth(b.dataset.mode); };
+$("aForgot").onclick = () => showAuth("reset");
+$("aGuest").onclick = () => {
+  if (authMode === "reset" || authMode === "check") return showAuth("login");
+  writeLocal(GUEST_FLAG, true);
+  $("auth").hidden = true;
+  openApp();
+};
+
+$("authForm").onsubmit = async (ev) => {
+  ev.preventDefault();
+  if (!sb) return authMsg("Can't reach the server. Check your internet connection.");
+  const email = $("aEmail").value.trim(), password = $("aPass").value;
+  if (authMode !== "newpass" && !/^\S+@\S+\.\S+$/.test(email)) return authMsg("Please enter a valid email address.");
+  if ((authMode === "signup" || authMode === "newpass") && password.length < 6) return authMsg("Password must be at least 6 characters.");
+  const btn = $("authBtn");
+  btn.classList.add("busy");
+  try {
+    if (authMode === "signup") {
+      const { data, error } = await sb.auth.signUp({ email, password, options: { emailRedirectTo: location.origin } });
+      if (error) return authMsg(friendly(error));
+      if (data.session) return enterAccount(data.session.user);   // email confirmation is switched off
+      showAuth("check");
+    } else if (authMode === "login") {
+      const { data, error } = await sb.auth.signInWithPassword({ email, password });
+      if (error) return authMsg(friendly(error));
+      enterAccount(data.user);
+    } else if (authMode === "reset") {
+      const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin });
+      if (error) return authMsg(friendly(error));
+      authMsg("If that email has an account, a reset link is on its way.", true);
+    } else if (authMode === "newpass") {
+      const { data, error } = await sb.auth.updateUser({ password });
+      if (error) return authMsg(friendly(error));
+      toast("Password updated");
+      enterAccount(data.user);
+    }
+  } finally { btn.classList.remove("busy"); }
+};
+
+// Signed in: fetch this person's row from the database and open the app with it.
+async function enterAccount(u) {
+  if (user && user.id === u.id) return;
+  user = u;
+  try { localStorage.removeItem(GUEST_FLAG); } catch (e) { /* ignore */ }
+  $("auth").hidden = true;
+  const { data, error } = await sb.from("user_data").select("data").eq("user_id", u.id).maybeSingle();
+  if (error) {
+    // Offline or server trouble: use the copy saved in this browser last time, if there is one
+    replaceState(readLocal(cacheKey()));
+    toast("Offline: showing your last saved copy");
+  } else if (data) {
+    replaceState(data.data);
+  } else {
+    // A brand-new account. If you used the app as a guest on this device, bring that diary along.
+    const guest = readLocal(GUEST_KEY);
+    replaceState(guest && guest.onboarded ? guest : fresh());
+    if (guest && guest.onboarded) {
+      await pushNow();
+      try { localStorage.removeItem(GUEST_KEY); } catch (e) { /* ignore */ }
+      toast("Your diary is now saved to your account");
+    }
+  }
+  writeLocal(cacheKey(), state);
+  setSync("Saved");
+  openApp();
+}
+
+// Show the app, or the setup questions if this person hasn't done them yet.
+function openApp() {
+  if (!state.onboarded) return startOnboarding(0);
+  $("onboard").hidden = true;
   $("main").hidden = false;
+  showTab("today");
   requestAnimationFrame(renderToday);   // next frame, so the ring sweeps in from empty
   setTimeout(() => { $("strip").scrollLeft = $("strip").scrollWidth; }, 0);
-} else {
-  startOnboarding(0);
 }
+
+// ---------- Start ----------
+async function boot() {
+  initStatic();
+  if (!sb) { openApp(); return; }   // library didn't load: this-browser-only mode
+  // Supabase tells us when someone signs in (including after clicking an email link)
+  sb.auth.onAuthStateChange((event, session) => {
+    // run outside the callback, as Supabase recommends
+    setTimeout(() => {
+      if (event === "PASSWORD_RECOVERY") { $("main").hidden = true; $("onboard").hidden = true; showAuth("newpass"); }
+      else if (session && (event === "SIGNED_IN" || event === "INITIAL_SESSION") && authMode !== "newpass") enterAccount(session.user);
+    }, 0);
+  });
+  const { data } = await sb.auth.getSession();
+  if (data.session) return;                       // onAuthStateChange above handles it
+  if (readLocal(GUEST_FLAG)) openApp();           // chose "try without an account" before
+  else showAuth("signup");
+}
+boot();
 }
