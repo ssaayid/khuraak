@@ -1,0 +1,7 @@
+# netlify.toml — tells Netlify how to put this site online.
+# Our app is plain HTML/CSS/JS, so there is nothing to "build":
+# Netlify just serves the files in this folder as they are.
+
+[build]
+  publish = "."
+  command = ""
